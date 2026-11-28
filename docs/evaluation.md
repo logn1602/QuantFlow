@@ -682,10 +682,20 @@ with Phase 4 too.
   scores, publish and insert times and URL hosts (no headline text, no full URLs), so it
   is never committed or published; reports cite its digest. A copy of it, and of every
   Phase 2 run's outputs (R0 to R7, T1, T2 and the three checks), is kept outside the
-  repository on the owner's laptop in `C:\QuantFlow-backups\`
-  (`eval_snapshots\2026-11-06\`, and `eval_runs\<run>\` with
-  `eval_runs\<run>.sha256`), checked on 2026-11-08 against the manifest's hashes and
-  each run's file hashes.
+  repository, in a backups folder on the owner's machine (`eval_snapshots/2026-11-06/`,
+  and `eval_runs/<run>/` with `eval_runs/<run>.sha256`), checked on 2026-11-08 against
+  the manifest's hashes and each run's file hashes.
+- **Platform.** The figures reproduce exactly on x86_64: a 2026-11-16 rerun of the
+  validation dates on an x86_64 laptop matched P4b in all 22,848 cells, every column
+  but timing. On Apple Silicon (arm64, 2026-11-28, the same snapshot and no code or
+  lock change) naive and LightGBM match exactly, drift and ARIMA to floating-point
+  noise (within 2e-8 relative), while XGBoost and Prophet differ slightly, up to 2.8%
+  and 1.9% per scored cell, and the ensembles move with them: their arm64 builds
+  compute differently. The conclusions are the same: the same ranking, nothing beats
+  naive, no ticker's skill changes sign, and mean MAPE moves by at most 0.009 points
+  (XGBoost 3.143 to 3.152). GitHub's x86_64 runners, where the daily forecasts are
+  made, are the reference platform; a figure to be compared with the published ones is
+  produced there or on another x86_64 machine.
 - **Every run reads only the snapshot.** MLflow records the snapshot hash and the git
   commit. All Phase 2 and Phase 3 runs use the 2026-11-06 snapshot, so they compare
   like for like, and repeated runs cost the database nothing.
@@ -1023,7 +1033,8 @@ commit on snapshot `f0c3957b`, on the validation dates, logged to MLflow.
      different rows for different thread counts, so the same data gives a different
      forecast on this laptop (8 threads, where R7 ran) than on GitHub's runner: up to
      about $3 apart at one origin of the snapshot. With one thread the published
-     forecast is the evaluated one on any machine. LightGBM's forecasts do not depend
+     forecast is the evaluated one on any machine of the same CPU architecture (see
+     "Platform" in section 6). LightGBM's forecasts do not depend
      on the thread count; it is pinned too, so each worker runs one thread per model.
    - **F1b, Prophet's band from a fixed seed** (found building S2). Prophet simulates
      its 95% interval from numpy's global random state, unseeded, so its band, and the
@@ -1414,7 +1425,9 @@ The dashboard's "Ensemble" is `ensemble_stack`:
 
 Every command runs from the repo root with `uv run`; outputs land in
 `eval_runs/<label>/` and the MLflow experiment `rolling_origin_evaluation` in
-`mlflow.db`, both git-ignored.
+`mlflow.db`, both git-ignored. Run them on x86_64 to reproduce the published cells
+exactly; on Apple Silicon, XGBoost, Prophet and the ensembles differ slightly
+(section 6, "Platform").
 
 1. The snapshot, read once from the database, read-only (section 6), as the
    SELECT-only role (`DB_READONLY_USER` and `DB_READONLY_PASSWORD` in `.env`;
