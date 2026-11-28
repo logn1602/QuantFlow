@@ -6,16 +6,28 @@ pip, and a file of floors, resolved fresh on 2026-11-12, drifted from the
 lock on 106 of 173 packages: pyarrow 26 among them, which refuses the
 pinned NumPy, so every table on the dashboard failed. `make requirements`
 writes the file from the lock; these tests keep the two equal.
+
+Equal means the same pins under environment markers that mean the same
+thing. uv releases write equivalent markers in different forms (0.13.9
+factors `(a and linux) or (b and linux)` into `(a or b) and linux`, where
+CI's 0.13.8 does not), so a newer local uv must not fail the suite while
+the file still installs exactly what the lock holds.
 """
 
+import itertools
 import os
+import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 import pytest
+from packaging.markers import Marker, default_environment
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[2]
 REQUIREMENTS = (ROOT / "requirements.txt").read_text(encoding="utf-8")
@@ -56,6 +68,100 @@ def _requirements(text: str) -> set[str]:
     return found
 
 
+def _pins(text: str) -> dict[str, Marker | None]:
+    """Each pin ("name==version", or "." for the package) and its marker.
+    A pin listed twice would make the marker ambiguous, so it fails here."""
+    found: dict[str, Marker | None] = {}
+    for line in _lines(text):
+        if line == ".":
+            pin, marker = line, None
+        else:
+            req = Requirement(line)
+            pin, marker = f"{canonicalize_name(req.name)}{req.specifier}", req.marker
+        assert pin not in found, f"{pin} is listed twice"
+        found[pin] = marker
+    return found
+
+
+# One quoted literal compared with a marker variable, in either order.
+_LITERAL = re.compile(
+    r"""(\w+)\s*(?:[=!<>~]=|[<>]|not in|in)\s*['"]([^'"]*)['"]"""
+    r"""|['"]([^'"]*)['"]\s*(?:not in|in)\s*(\w+)"""
+)
+# Python's version, however a marker spells it. They are tied together in
+# any real interpreter, so one full version drives all three; set apart,
+# uv swapping python_version for python_full_version would look like a
+# change of meaning when it is not.
+_VERSION_VARS = {"python_version", "python_full_version", "implementation_version"}
+
+
+def _around(version: str) -> set[str]:
+    """Full versions at, just above and just below a marker's version, so
+    every comparison with it comes out both ways."""
+    major, minor, micro = (*Version(version).release, 0, 0)[:3]
+    below = (
+        f"{major}.{minor}.{micro - 1}"
+        if micro
+        else f"{major}.{minor - 1}.99"
+        if minor
+        else f"{major - 1}.99.99"
+    )
+    return {
+        f"{major}.{minor}.{micro}",
+        f"{major}.{minor}.{micro + 1}",
+        f"{major}.{minor + 1}.0",
+        below,
+    }
+
+
+def _environments(*markers: Marker) -> Iterator[dict[str, str]]:
+    """Every combination of the values the markers test, plus a value none
+    of them names. Two markers that agree on all of these agree everywhere:
+    between two of the values, nothing a marker tests can change."""
+    strings: dict[str, set[str]] = {}
+    versions: set[str] = set()
+    for marker in markers:
+        for var, value, rvalue, rvar in _LITERAL.findall(str(marker)):
+            var, value = (var, value) if var else (rvar, rvalue)
+            if var in _VERSION_VARS:
+                versions |= _around(value)
+            else:
+                strings.setdefault(var, {"<none of these>"}).add(value)
+    # A TypedDict of str values; plain dict for the overrides below.
+    base = cast(dict[str, str], default_environment())
+    names = sorted(strings)
+    for full in sorted(versions) or [base["python_full_version"]]:
+        tied = {
+            "python_full_version": full,
+            "python_version": ".".join(full.split(".")[:2]),
+            "implementation_version": full,
+        }
+        for values in itertools.product(*(sorted(strings[n]) for n in names)):
+            yield {**base, **tied, **dict(zip(names, values, strict=True))}
+
+
+def _same_meaning(a: Marker | None, b: Marker | None) -> bool:
+    if a is None or b is None:
+        return a is None and b is None
+    return all(a.evaluate(env) == b.evaluate(env) for env in _environments(a, b))
+
+
+def _differences(have: str, want: str) -> list[str]:
+    """What keeps requirements text `have` from installing what `want`
+    does: pins only one side lists, and pins whose markers differ."""
+    mine, theirs = _pins(have), _pins(want)
+    found = [
+        f"only in requirements.txt: {p}" for p in sorted(mine.keys() - theirs.keys())
+    ]
+    found += [f"only in uv.lock: {p}" for p in sorted(theirs.keys() - mine.keys())]
+    found += [
+        f"markers differ for {p}: {mine[p]} vs {theirs[p]}"
+        for p in sorted(mine.keys() & theirs.keys())
+        if not _same_meaning(mine[p], theirs[p])
+    ]
+    return found
+
+
 def _uv() -> str:
     """The uv that runs this suite (uv run sets UV), or the one on PATH. CI
     and both workflows install uv, so there a missing one is a failure."""
@@ -87,11 +193,56 @@ def test_requirements_txt_is_uv_lock_exported():
         check=True,
         timeout=120,
     ).stdout
-    have, want = _requirements(REQUIREMENTS), _requirements(exported)
-    assert have == want, (
-        "requirements.txt differs from uv.lock; run make requirements. "
-        f"Only in requirements.txt: {sorted(have - want)[:8]}. "
-        f"Only in uv.lock: {sorted(want - have)[:8]}."
+    found = _differences(REQUIREMENTS, exported)
+    assert not found, (
+        f"requirements.txt differs from uv.lock; run make requirements. {found[:8]}"
+    )
+
+
+# The nvidia lines as uv 0.13.8 (CI) and 0.13.9 (Homebrew, 2026-11-28) wrote them.
+_UV_0_13_8 = (
+    "nvidia-nvtx==13.0.85 ; (platform_machine == 'aarch64' and sys_platform == 'linux')"
+    " or (platform_machine == 'x86_64' and sys_platform == 'linux')\n"
+)
+_UV_0_13_9 = (
+    "nvidia-nvtx==13.0.85 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64')"
+    " and sys_platform == 'linux'\n"
+)
+
+
+def test_markers_written_differently_with_the_same_meaning_are_equal():
+    assert _differences(_UV_0_13_8, _UV_0_13_9) == []
+    # python_version and python_full_version name the same thing.
+    assert _same_meaning(
+        Marker("python_version < '3.12'"), Marker("python_full_version < '3.12'")
+    )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        # Linux dropped: the wheel would install on macOS and Windows too.
+        "nvidia-nvtx==13.0.85 ; platform_machine == 'aarch64' or platform_machine == 'x86_64'\n",
+        # One architecture dropped.
+        "nvidia-nvtx==13.0.85 ; platform_machine == 'x86_64' and sys_platform == 'linux'\n",
+        # The marker gone.
+        "nvidia-nvtx==13.0.85\n",
+        # Another version.
+        "nvidia-nvtx==13.0.86 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64')"
+        " and sys_platform == 'linux'\n",
+    ],
+)
+def test_a_change_of_meaning_is_caught(changed: str):
+    assert _differences(_UV_0_13_8, changed)
+
+
+def test_a_version_boundary_moved_by_one_release_is_caught():
+    assert not _same_meaning(
+        Marker("python_full_version >= '3.12'"),
+        Marker("python_full_version >= '3.12.1'"),
+    )
+    assert not _same_meaning(
+        Marker("python_full_version < '3.12'"), Marker("python_full_version <= '3.12'")
     )
 
 
