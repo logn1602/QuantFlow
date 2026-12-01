@@ -48,7 +48,7 @@ dependencies = [
     "scipy>=1.17.1",           # direct import: ensemble.py uses scipy.optimize.nnls
     "xgboost>=3.2.0",
     "lightgbm>=4.7.0",
-    "mlflow>=3.15.1",
+    "mlflow>=3.18.0",
     # Sentiment
     "transformers>=5.14.1",
     "torch>=2.13.0",           # not imported directly; transformers needs it for FinBERT
