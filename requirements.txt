@@ -202,7 +202,7 @@ lightgbm==4.7.0
     # via quantflow
 lxml==6.1.2
     # via yfinance
-mako==1.4.1
+mako==1.4.2
     # via alembic
 markdown-it-py==4.2.0
     # via rich
@@ -219,11 +219,11 @@ matplotlib==3.11.1
     #   quantflow
 mdurl==0.1.2
     # via markdown-it-py
-mlflow==3.17.2
+mlflow==3.18.0
     # via quantflow
-mlflow-skinny==3.17.2
+mlflow-skinny==3.18.0
     # via mlflow
-mlflow-tracing==3.17.2
+mlflow-tracing==3.18.0
     # via mlflow
 mpmath==1.3.0
     # via sympy
@@ -444,7 +444,9 @@ python-dotenv==1.2.3
     #   mlflow-skinny
     #   quantflow
 python-multipart==0.0.32
-    # via streamlit
+    # via
+    #   mlflow-skinny
+    #   streamlit
 pytz==2026.3.post1
     # via
     #   apscheduler
