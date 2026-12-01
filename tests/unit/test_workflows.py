@@ -381,6 +381,21 @@ def test_dependabot_proposes_the_pinned_actions_updates_weekly():
     assert re.search(r"^\s+interval: weekly$", dependabot, re.MULTILINE)
 
 
+def test_dependabot_proposes_uv_lock_security_fixes_only():
+    """Advisories in uv.lock arrive as Dependabot pull requests (owner,
+    2026-12-01), and only those: a routine version bump could move a pinned
+    numeric library and change the published figures. All of one run's fixes
+    come in a single pull request."""
+    dependabot = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    uv = [item for item in _list_items(dependabot) if "package-ecosystem: uv" in item]
+    assert len(uv) == 1, "no uv entry in .github/dependabot.yml"
+    entry = uv[0]
+    assert re.search(r"^\s+directory: /$", entry, re.MULTILINE)
+    assert re.search(r"^\s+open-pull-requests-limit: 0$", entry, re.MULTILINE)
+    assert re.search(r"^\s+applies-to: security-updates$", entry, re.MULTILINE)
+    assert "target-branch" not in entry
+
+
 def test_the_daily_refresh_no_longer_fetches_newsapi():
     """NewsAPI's free plan is for development and testing only; without the
     key the sentiment stage reads Yahoo's RSS feeds alone."""

@@ -1,4 +1,5 @@
-# Keeps the workflows' actions current. Every action is pinned to a full
+# Keeps the workflows' actions current, and uv.lock free of known
+# advisories (the uv entry, below). Every action is pinned to a full
 # commit SHA, with its release in a trailing comment (actions/checkout@<sha>
 # # v4.4.0): a tag can be moved to other code, a commit cannot. Dependabot
 # reads the comment, and its pull request updates the SHA and the comment
@@ -17,5 +18,24 @@ updates:
     # One pull request a week for every action, not one each.
     groups:
       actions:
+        patterns:
+          - "*"
+
+  # Security fixes for uv.lock only. A routine version bump could move a
+  # pinned numeric library (pandas, numpy, the models) and change the
+  # published figures, so version updates stay off (a limit of 0 turns them
+  # off and leaves security updates on). Each pull request still needs
+  # requirements.txt exported from the new lock and a forecast check before
+  # it merges. The weekly Dependency Audit stays as the backstop: it also
+  # reads PyPI's own advisories, which can be missing from GitHub's.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    # One pull request for every fix found in a run, not one each.
+    groups:
+      security:
+        applies-to: security-updates
         patterns:
           - "*"
