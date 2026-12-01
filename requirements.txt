@@ -595,7 +595,7 @@ uvicorn==0.52.4
     # via
     #   mlflow-skinny
     #   streamlit
-virtualenv==21.14.10
+virtualenv==21.14.13
     # via pre-commit
 waitress==3.0.2 ; sys_platform == 'win32'
     # via mlflow
