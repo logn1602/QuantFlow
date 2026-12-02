@@ -174,7 +174,7 @@ def test_the_gate_fails_open_without_a_token():
     assert run
 
 
-def test_the_gate_reads_this_workflows_successful_runs(monkeypatch):
+def test_the_gate_reads_this_workflows_runs(monkeypatch):
     seen = {}
 
     class Response(io.BytesIO):
@@ -197,10 +197,46 @@ def test_the_gate_reads_this_workflows_successful_runs(monkeypatch):
     assert "nothing to do" in why
     assert seen["url"] == (
         "https://api.github.com/repos/owner/repo/actions/workflows/"
-        "daily_refresh.yml/runs?status=success&per_page=30"
+        "daily_refresh.yml/runs?per_page=30"
     )
     assert seen["auth"] == "Bearer token"
     assert seen["timeout"] == 30
+
+
+@pytest.mark.parametrize("workflow", ["daily_refresh.yml", "trending.yml"])
+def test_the_gate_finds_a_success_that_githubs_status_filter_leaves_out(
+    monkeypatch, workflow
+):
+    """On 2026-12-01 trending.yml's run 46633002793 (11:05 UTC, Monday
+    11-30's session) concluded success, yet the API's `?status=success` list
+    still left it out at 23:00 UTC; the unfiltered list had it. The 21:02 UTC
+    gate read the filtered list and ran the tier a second time for the
+    session. The gate reads every run and checks the conclusion itself, so
+    the API's filter cannot hide one. Both workflows share the query."""
+    listed = [
+        # This gate's own run: in progress, no conclusion yet.
+        _run("2026-12-01T21:02:41Z", conclusion=None, event="workflow_run"),
+        # The run the filter dropped.
+        _run("2026-12-01T11:05:14Z", event="workflow_run"),
+        _run("2026-11-28T11:44:15Z", event="workflow_run"),
+    ]
+
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    def urlopen(request, timeout):
+        runs = listed
+        if "status=success" in request.full_url:
+            runs = [run for run in listed if run["run_started_at"] < "2026-12-01T11:00"]
+        return Response(json.dumps({"workflow_runs": runs}).encode())
+
+    monkeypatch.setattr(gate.urllib.request, "urlopen", urlopen)
+    run, why = gate.decide(workflow, _env(), _utc("2026-12-01 21:02"))
+    assert not run, why
 
 
 @pytest.mark.parametrize(
