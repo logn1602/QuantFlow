@@ -46,7 +46,8 @@ from zoneinfo import ZoneInfo
 EXCHANGE_TZ = "America/New_York"
 DAILY_BAR_FINAL_AFTER = time(17, 0)
 
-# Successful runs read back: more than a week of both schedules and manual runs.
+# Runs read back, whatever their conclusion: more than a week of both
+# schedules and manual runs.
 RUNS_READ = 30
 API = "https://api.github.com"
 
@@ -96,11 +97,13 @@ def should_run(event: str, now: datetime, runs: Iterable[Mapping[str, object]]) 
 
 
 def read_runs(repository: str, workflow: str, token: str) -> list[dict]:
-    """The workflow's latest successful runs, newest first, from GitHub."""
-    url = (
-        f"{API}/repos/{repository}/actions/workflows/{workflow}/runs"
-        f"?status=success&per_page={RUNS_READ}"
-    )
+    """The workflow's latest runs, newest first, from GitHub.
+
+    Unfiltered: on 2026-12-01 the API's `?status=success` list left out a
+    trending run that had concluded success hours before, and the next gate
+    ran the tier again. `succeeded_since` checks each run's conclusion.
+    """
+    url = f"{API}/repos/{repository}/actions/workflows/{workflow}/runs?per_page={RUNS_READ}"
     request = urllib.request.Request(
         url,
         headers={
