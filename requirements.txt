@@ -547,7 +547,7 @@ tqdm==4.70.0
     #   huggingface-hub
     #   prophet
     #   transformers
-transformers==5.16.1
+transformers==5.25.0
     # via quantflow
 triton==3.7.1 ; sys_platform == 'linux'
     # via torch
